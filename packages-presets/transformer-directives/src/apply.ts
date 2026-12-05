@@ -1,11 +1,8 @@
-import type { StringifiedUtil } from '@unocss/core'
 import type { CssNode, Rule, Selector, SelectorList } from 'css-tree'
 import type { TransformerDirectivesContext } from './types'
-import { expandVariantGroup, notNull, regexScopePlaceholder } from '@unocss/core'
+import { expandVariantGroup, notNull, regexScopePlaceholder, sortAndMergeStringifiedUtils } from '@unocss/core'
 import { clone, generate, List, parse } from 'css-tree'
 import { transformDirectives } from './transform'
-
-type Writeable<T> = { -readonly [P in keyof T]: T[P] }
 
 export async function handleApply(ctx: TransformerDirectivesContext, node: Rule) {
   const { code, uno, options, filename } = ctx
@@ -52,30 +49,22 @@ export async function parseApply({ code, uno, applyVariable }: TransformerDirect
     .map(className => className.trim().replace(/\\/, ''))
 
   const properties = new Map()
-  const utils = (await Promise.all(classNames.map(i => uno.parseToken(i, '-'))))
+  const parsed = (await Promise.all(classNames.map(i => uno.parseToken(i, '-'))))
     .filter(notNull)
     .flat()
-    .sort((a, b) => a[0] - b[0])
-    .sort((a, b) => (a[3] ? uno.getParentOrder(a[3]) ?? 0 : 0) - (b[3] ? uno.getParentOrder(b[3]) ?? 0 : 0))
-    .reduce<Writeable<StringifiedUtil>[]>((acc, item) => {
-      if (item[4]?.layer === 'properties') {
-        properties.set(item[1], item[2])
-        return acc
-      }
 
-      const target = acc.find(i => i[1] === item[1] && i[3] === item[3])
-      if (target) {
-        // Skip a body already merged, matching on declaration boundaries: a plain substring
-        // check drops `width:100%;` because it appears inside `max-width:100%;`.
-        if (!`;${target[2]};`.includes(`;${item[2].replace(/;?$/, ';')}`))
-          target[2] += item[2]
-      }
-      else {
-        // use spread operator to prevent reassign to uno internal cache
-        acc.push([...item])
-      }
-      return acc
-    }, [])
+  // The `properties` layer is hoisted in front of the rules below, otherwise its variable
+  // declarations could end up after the rules that consume them.
+  for (const item of parsed.filter(i => i[4]?.layer === 'properties'))
+    properties.set(item[1], item[2])
+
+  // Share the generator's ordering and selector merging so the emitted CSS keeps the same
+  // cascade as the CSS generated for the matching classes (dark variants, hover, at-rules).
+  const utils = sortAndMergeStringifiedUtils(parsed, {
+    getParentOrder: parent => uno.getParentOrder(parent),
+    leftToRight: uno.config.variantApplyOrder === 'left-to-right',
+    emissionOrder: true,
+  })
 
   if (!utils.length)
     return

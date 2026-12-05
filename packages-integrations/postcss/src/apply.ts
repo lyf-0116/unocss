@@ -1,11 +1,9 @@
-import type { StringifiedUtil, UnoGenerator } from '@unocss/core'
+import type { UnoGenerator } from '@unocss/core'
 import type { Rule, Selector, SelectorList } from 'css-tree'
 import type { ChildNode, Root } from 'postcss'
-import { expandVariantGroup, notNull, regexScopePlaceholder } from '@unocss/core'
+import { expandVariantGroup, notNull, regexScopePlaceholder, sortAndMergeStringifiedUtils } from '@unocss/core'
 import { clone, generate, parse } from 'css-tree'
 import postcss from 'postcss'
-
-type Writeable<T> = { -readonly [P in keyof T]: T[P] }
 
 export async function parseApply(root: Root, uno: UnoGenerator, directiveName: string) {
   const promises: Promise<unknown>[] = []
@@ -18,22 +16,19 @@ export async function parseApply(root: Root, uno: UnoGenerator, directiveName: s
       const classNames = expandVariantGroup(rule.params)
         .split(/\s+/g)
         .map(className => className.trim().replace(/\\/, ''))
-      const utils = (await Promise.all(
+      const parsed = (await Promise.all(
         classNames.map(i => uno.parseToken(i, '-')),
       ))
         .filter(notNull)
         .flat()
-        .sort((a, b) => a[0] - b[0])
-        .sort((a, b) => (a[3] ? uno.getParentOrder(a[3]) ?? 0 : 0) - (b[3] ? uno.getParentOrder(b[3]) ?? 0 : 0))
-        .reduce((acc, item) => {
-          const target = acc.find(i => i[1] === item[1] && i[3] === item[3])
-          if (target)
-            target[2] += item[2]
-          else
-            // use spread operator to prevent reassign to uno internal cache
-            acc.push([...item] as Writeable<StringifiedUtil>)
-          return acc
-        }, [] as Writeable<StringifiedUtil>[])
+
+      // Share the generator's ordering and selector merging so the emitted CSS keeps the same
+      // cascade as the CSS generated for the matching classes (dark variants, hover, at-rules).
+      const utils = sortAndMergeStringifiedUtils(parsed, {
+        getParentOrder: parent => uno.getParentOrder(parent),
+        leftToRight: uno.config.variantApplyOrder === 'left-to-right',
+        emissionOrder: true,
+      })
 
       if (!utils.length)
         return

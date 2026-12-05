@@ -2,7 +2,7 @@ import type { BlocklistMeta, BlocklistRule, BlocklistValue, ControlSymbols, Cont
 import { version } from '../package.json'
 import { resolveConfig } from './config'
 import { LAYER_DEFAULT, LAYER_PREFLIGHTS } from './constants'
-import { BetterMap, CountableSet, e, entriesToCss, expandVariantGroup, isCountableSet, isRawUtil, isStaticShortcut, isString, noop, normalizeCSSEntries, normalizeCSSValues, notNull, toArray, TwoKeyMap, uniq, VirtualKey, warnOnce } from './utils'
+import { BetterMap, compareStringifiedUtils, CountableSet, e, entriesToCss, expandVariantGroup, getParentDepth, isCountableSet, isRawUtil, isStaticShortcut, isString, noop, normalizeCSSEntries, normalizeCSSValues, notNull, toArray, TwoKeyMap, uniq, VirtualKey, warnOnce } from './utils'
 import { createNanoEvents } from './utils/events'
 
 export const symbols: ControlSymbols = {
@@ -446,7 +446,6 @@ class UnoGeneratorInternal<Theme extends object = object> {
     // conditions are placed after the ones with fewer (`@dark:contrast-more:` after `contrast-more:`)
     // to keep the cascade instead of relying on the alphabetical order of the parents
     const leftToRight = this.config.variantApplyOrder === 'left-to-right'
-    const parentDepth = (parent: string | undefined) => parent ? parent.split(' $$ ').length : 0
 
     const getRawLayer = (layer: string = LAYER_DEFAULT) => {
       if (rawLayerCache[layer] != null)
@@ -454,19 +453,12 @@ class UnoGeneratorInternal<Theme extends object = object> {
 
       let css = Array.from(sheet)
         .sort((a, b) => ((this.tokenProcessor.getParentOrder(a[0]) ?? 0) - (this.tokenProcessor.getParentOrder(b[0]) ?? 0))
-          || (leftToRight ? parentDepth(a[0]) - parentDepth(b[0]) : 0)
+          || (leftToRight ? getParentDepth(a[0]) - getParentDepth(b[0]) : 0)
           || (a[0] || '').localeCompare(b[0] || '') || 0)
         .map(([parent, items]) => {
           const sorted: PreparedRule[] = items
             .filter(i => (i[4]?.layer || LAYER_DEFAULT) === layer)
-            .sort((a, b) => {
-              return a[0] - b[0] // rule index
-                || (a[4]?.sort || 0) - (b[4]?.sort || 0) // sort context
-                || (a[5]?.currentSelector ?? '').localeCompare(b[5]?.currentSelector ?? '') // shortcuts
-                || (a[1] || '').localeCompare(b[1] || '') // selector
-                || (a[2] || '').localeCompare(b[2] || '') // body
-                || 0
-            })
+            .sort((a, b) => compareStringifiedUtils(a, b, parent => this.tokenProcessor.getParentOrder(parent), leftToRight))
             .map(([, selector, body, , meta, , variantNoMerge]) => {
               const scopedSelector = (selector && !meta?.noScope) ? applyScope(selector, scope) : selector
               return [

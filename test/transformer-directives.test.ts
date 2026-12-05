@@ -1554,8 +1554,8 @@ describe('wind4', () => {
             width: 100%;
           }
           .b {
-            min-height: calc(var(--spacing) * 0);
             height: calc(var(--spacing) * 0);
+            min-height: calc(var(--spacing) * 0);
           }
           "
         `)
@@ -1651,16 +1651,6 @@ describe('wind4', () => {
             transparent
           );
         }
-        @supports (color: color-mix(in lab, red, red)) {
-          .foo,
-          .bar {
-            color: color-mix(
-              in oklab,
-              var(--colors-red-DEFAULT) var(--un-text-opacity),
-              transparent
-            );
-          }
-        }
         .dark .foo,
         .dark .bar {
           color: color-mix(
@@ -1675,6 +1665,16 @@ describe('wind4', () => {
             color: color-mix(
               in oklab,
               var(--colors-blue-DEFAULT) var(--un-text-opacity),
+              transparent
+            );
+          }
+        }
+        @supports (color: color-mix(in lab, red, red)) {
+          .foo,
+          .bar {
+            color: color-mix(
+              in oklab,
+              var(--colors-red-DEFAULT) var(--un-text-opacity),
               transparent
             );
           }
@@ -1837,6 +1837,40 @@ describe('wind4', () => {
           }
           "
         `)
+    })
+
+    it('keeps the generator cascade: dark overrides base and hover stays after the static rule', async () => {
+      const result = await transform('.btn { @apply bg-white dark:bg-black hover:bg-blue dark:hover:bg-green; }')
+
+      // the `properties` layer (`@property`) is hoisted in front of the rules that use it
+      expect(result.indexOf('@property')).toBeLessThan(result.indexOf('.btn'))
+
+      // dark variants come after the base rule so they win the cascade instead of being
+      // overridden by the static background, and hover rules stay after their static rule
+      const base = result.indexOf('.btn {')
+      const dark = result.indexOf('.dark .btn {')
+      const hover = result.indexOf('.btn:hover {')
+      const darkHover = result.indexOf('.dark .btn:hover {')
+      expect(base).toBeLessThan(dark)
+      expect(base).toBeLessThan(hover)
+      expect(dark).toBeLessThan(darkHover)
+    })
+
+    it('orders nested at-rules by parent depth in left-to-right mode', async () => {
+      const result = await transform('.wrap { @apply p-1 dark:p-3 md:p-2 md:dark:p-4; }')
+
+      // the `md:` block with more conditions is emitted after the base/dark rules, and inside
+      // it the darker rule keeps the same order as the generated CSS
+      const mediaIndex = result.indexOf('@media')
+      expect(mediaIndex).toBeGreaterThan(result.indexOf('.dark .wrap'))
+      expect(result.slice(mediaIndex).indexOf('.dark .wrap')).toBeLessThan(result.slice(mediaIndex).indexOf('.wrap {'))
+    })
+
+    it('merges same-selector declarations without dropping a body contained in another', async () => {
+      const result = await transform('.a { @apply max-w-full w-full; }')
+
+      expect(result).toContain('max-width: 100%')
+      expect(result).toContain('width: 100%')
     })
   })
 })
