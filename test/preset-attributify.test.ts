@@ -1,3 +1,4 @@
+import { createAutocomplete } from '@unocss/autocomplete'
 import { createGenerator, toEscapedSelector as e } from '@unocss/core'
 import { autocompleteExtractorAttributify, extractorAttributify, presetAttributify, variantAttributify } from '@unocss/preset-attributify'
 import presetWind3 from '@unocss/preset-wind3'
@@ -186,6 +187,95 @@ describe('attributify', async () => {
 
       expect(res2).toBeNull()
     })
+
+    it('strips Vue binding prefixes inside attribute values', async () => {
+      const code = '<div :p="x-4"></div>'
+      const res = await autocompleteExtractorAttributify().extract({
+        content: code,
+        cursor: code.indexOf('x-4') + 2,
+      })
+      expect(res?.extracted).toBe('p-x-4')
+
+      const vbind = '<div v-bind:p="x-4"></div>'
+      const resBound = await autocompleteExtractorAttributify().extract({
+        content: vbind,
+        cursor: vbind.indexOf('x-4') + 2,
+      })
+      expect(resBound?.extracted).toBe('p-x-4')
+
+      for (const ignored of ['<div class="flex"></div>', '<div className="flex"></div>', '<div :class="flex"></div>']) {
+        const resIgnored = await autocompleteExtractorAttributify().extract({
+          content: ignored,
+          cursor: ignored.indexOf('flex') + 2,
+        })
+        expect(resIgnored).toBeNull()
+      }
+    })
+
+    it('treats self-referencing values as the bare attribute name', async () => {
+      const tilde = '<div grid="~ cols-2"></div>'
+      const resTilde = await autocompleteExtractorAttributify().extract({
+        content: tilde,
+        cursor: tilde.indexOf('~') + 1,
+      })
+      expect(resTilde?.extracted).toBe('grid')
+
+      const trueValue = '<div flex="true"></div>'
+      const resTrue = await autocompleteExtractorAttributify({ trueToNonValued: true }).extract({
+        content: trueValue,
+        cursor: trueValue.indexOf('true') + 2,
+      })
+      expect(resTrue?.extracted).toBe('flex')
+
+      const resTrueDefault = await autocompleteExtractorAttributify().extract({
+        content: trueValue,
+        cursor: trueValue.indexOf('true') + 2,
+      })
+      expect(resTrueDefault?.extracted).toBe('flex-true')
+    })
+
+    it('exposes both readings for ambiguous colon + numeric values', async () => {
+      const code = '<div border="hover:10"></div>'
+      const res = await autocompleteExtractorAttributify().extract({
+        content: code,
+        cursor: code.indexOf('hover:10') + 4,
+      })
+      expect(res?.extracted).toBe('hover:border-10')
+      expect(res?.extraExtracted).toEqual(['border-hover:10'])
+
+      const color = '<div border="red:10"></div>'
+      const resColor = await autocompleteExtractorAttributify().extract({
+        content: color,
+        cursor: color.indexOf('red:10') + 3,
+      })
+      expect(resColor?.extracted).toBe('red:border-10')
+      expect(resColor?.extraExtracted).toEqual(['border-red:10'])
+    })
+
+    it('keeps a stable replacement range regardless of cursor position', async () => {
+      const code = '<div p="abcdef gh ij"></div>'
+      const valueStart = code.indexOf('"') + 1
+      const mid = await autocompleteExtractorAttributify().extract({ content: code, cursor: valueStart + 8 })
+      const end = await autocompleteExtractorAttributify().extract({ content: code, cursor: valueStart + 9 })
+      const midRange = mid!.resolveReplacement('p-XX')
+      const endRange = end!.resolveReplacement('p-XX')
+      expect(code.slice(midRange.start, midRange.end)).toBe('gh')
+      expect(code.slice(endRange.start, endRange.end)).toBe('gh')
+
+      const atStart = await autocompleteExtractorAttributify().extract({ content: code, cursor: valueStart })
+      const startRange = atStart!.resolveReplacement('p-XX')
+      expect(code.slice(startRange.start, startRange.end)).toBe('')
+      expect(startRange.start).toBe(valueStart)
+    })
+
+    it('returns null for bare attributes when nonValuedAttribute is disabled', async () => {
+      const code = '<div flex></div>'
+      const res = await autocompleteExtractorAttributify({ nonValuedAttribute: false }).extract({
+        content: code,
+        cursor: code.indexOf('flex') + 3,
+      })
+      expect(res).toBeNull()
+    })
   })
 
   it('with trueToNonValued', async () => {
@@ -200,6 +290,33 @@ describe('attributify', async () => {
       <div grid="~ cols-2"></div>
     `, { preflights: false })
     expect(css).toMatchSnapshot()
+  })
+
+  it('autocomplete suggestions match the generated CSS for ambiguous values', async () => {
+    const uno = await createGenerator({
+      presets: [
+        presetAttributify(),
+        presetWind3(),
+      ],
+    })
+    const autocomplete = createAutocomplete(uno)
+
+    const colorCode = '<div border="red:10"></div>'
+    const colorResult = await autocomplete.suggestInFile(colorCode, colorCode.indexOf('red:10') + 3)
+    const colorValues = colorResult!.suggestions.map(([value]) => value)
+    expect(colorValues).toContain('border-red:10')
+    const colorBuild = await uno.generate(colorCode, { preflights: false })
+    expect(colorBuild.css).toContain('border-color')
+
+    const widthCode = '<div border="hover:10"></div>'
+    const widthResult = await autocomplete.suggestInFile(widthCode, widthCode.indexOf('hover:10') + 4)
+    const widthLabels = widthResult!.suggestions.map(([, label]) => label)
+    expect(widthLabels).toContain('hover:10')
+    const widthBuild = await uno.generate(widthCode, { preflights: false })
+    expect(widthBuild.css).toContain('border-width')
+
+    const replacement = widthResult!.resolveReplacement('hover:border-10')
+    expect(widthCode.slice(replacement.start, replacement.end)).toBe('hover:10')
   })
 
   it('with incomplete element', async () => {

@@ -649,6 +649,14 @@ export interface AutoCompleteExtractorResult {
    */
   extracted: string
   /**
+   * Additional extracted strings to query for suggestions.
+   *
+   * Used when a single source position is ambiguous and can resolve to more
+   * than one utility, e.g. attributify values such as `border="hover:10"` which
+   * can be read as either `hover:border-10` or `border-hover:10`.
+   */
+  extraExtracted?: string[]
+  /**
    * The function to convert the selected suggestion back
    */
   resolveReplacement: (suggestion: string) => Replacement

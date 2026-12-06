@@ -120,7 +120,10 @@ export function createAutocomplete(uno: UnoGenerator, options: AutocompleteOptio
     // try resolve by extractors
     const byExtractor = await searchUsageByExtractor(content, cursor)
     if (byExtractor) {
-      const suggestions = await suggest(byExtractor.extracted, isInsideAttrValue)
+      const extractedList = [byExtractor.extracted, ...(byExtractor.extraExtracted ?? [])]
+      const suggestions = uniq((await Promise.all(
+        extractedList.map(input => suggest(input, isInsideAttrValue)),
+      )).flat())
       const formatted = byExtractor.transformSuggestions ? byExtractor.transformSuggestions(suggestions) : suggestions
       return {
         suggestions: suggestions.map((v, i) => [v, formatted[i]] as [string, string]),

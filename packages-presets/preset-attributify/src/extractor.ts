@@ -2,7 +2,7 @@ import type { Extractor, ExtractorContext } from '@unocss/core'
 import type { AttributifyOptions } from '.'
 import { isValidSelector } from '@unocss/core'
 
-const strippedPrefixes = [
+export const strippedBindingPrefixes = [
   'v-bind:',
   ':',
 ]
@@ -27,7 +27,7 @@ export function extractorAttributify(options?: AttributifyOptions): Extractor {
         .flatMap(([, name, ...contents]) => {
           const content = contents.filter(Boolean).join('')
 
-          for (const prefix of strippedPrefixes) {
+          for (const prefix of strippedBindingPrefixes) {
             if (name.startsWith(prefix)) {
               name = name.slice(prefix.length)
               break
