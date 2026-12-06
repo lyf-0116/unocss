@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { expandVariantGroup, splitVariantGroupBody } from '@unocss/core'
 import { describe, expect, it } from 'vitest'
 import { quotedArbitraryValuesRE, splitCodeWithArbitraryVariants } from '../src/index'
 import { removeSourceMap } from '../src/source-map'
@@ -49,5 +50,25 @@ describe('splitCodeWithArbitraryVariants()', () => {
         '[&_tag[stroke="#ccc"]]:hidden',
       ]),
     )
+  })
+
+  it.each([
+    'hover:(bg-red-500 p-4)',
+    'md:(grid-cols-[auto_1fr] gap-8)',
+    'hover:(grid-cols-[1fr_2fr] p-2)',
+    'content-[\'a b\']',
+    'hover:(content-[\'a b\'] p-2)',
+    'hover:(content-["a b"] p-2)',
+    'hover:(content-[\'[ a ]\'] p-2)',
+    'hover:(content-["[ a ]"] p-2)',
+    '[&[data-label="a b"]]:p-1',
+    '[&[open]]:(hover:([&[disabled]]:p-1 p-2)) focus:(m-1 m-2)',
+    'hover:(content-[\'a b\'] p-2) hover:(grid-cols-[1fr_2fr] gap-8)',
+  ])('aligns candidates with variant-group expansion: %s', (source) => {
+    const expanded = expandVariantGroup(source)
+    const expected = splitVariantGroupBody(expanded).map(item => item.value)
+    const candidates = new Set(splitCodeWithArbitraryVariants(expanded))
+
+    expect([...candidates].sort()).toEqual([...expected].sort())
   })
 })
